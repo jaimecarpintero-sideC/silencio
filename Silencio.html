@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>silencio</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400;0,500;1,900&display=swap">
+<style>
+/* Una palabra, mucho vacío, un color: el calor solo aparece cuando hay alguien. */
+:root{color-scheme:light;--bg:#efe2d3;--ink:#14264a;--soft:#56607a;--hot:#c93a22}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{min-height:100%;height:100%;display:grid;grid-template-rows:minmax(200px,1fr) auto auto 80px;gap:0;padding:20px max(5vw,20px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#lienzo{display:block;width:100%;height:100%;touch-action:none;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+:focus-visible{outline:2px solid var(--hot);outline-offset:4px;border-radius:4px}
+#marco{position:relative}#marco canvas{position:absolute;inset:0}
+</style>
+<h1 id="titulo">calor</h1>
+<div id="marco"><canvas id="lienzo" tabindex="0" role="button" aria-describedby="pista"></canvas></div>
+<style>
+#texto{min-height:132px;max-width:34ch;margin:0 auto;text-align:center;display:grid;align-content:start;gap:8px}
+#texto p{margin:0}
+#pista{color:var(--soft);font-size:16px;font-variant-numeric:tabular-nums}
+#mensaje{font-size:20px;line-height:1.4;font-weight:500;text-wrap:balance}
+nav{display:flex;flex-wrap:wrap;justify-content:center;gap:0 6px}
+nav a{display:grid;place-items:center;min-height:44px;padding:0 12px;color:var(--soft);font-weight:900;font-style:italic;font-size:19px;letter-spacing:-.045em;text-decoration:none}
+nav a:hover{color:var(--ink)}nav a[aria-current]{color:var(--hot)}
+</style>
+<div id="texto"><p id="pista">Deja el dedo apoyado en la palabra.</p><p id="mensaje" aria-live="polite"></p></div>
+<div><nav id="nav" aria-label="Palabras"></nav></div>
+<style>
+#musica{width:100%;max-width:340px;height:80px;margin:0 auto;opacity:0;pointer-events:none;transition:opacity 1.2s}
+#musica.ver{opacity:1;pointer-events:auto}
+#musica iframe{display:block;border:0}
+</style>
+<div id="musica"><div id="spotify"></div></div>
+</main>
+<script>
+{
+/* PARA ACTUALIZAR: añade una semana al final de la lista. Los tipos son calor, juntar, quieta y plan. */
+const semanas=[
+ {id:'calor',tipo:'calor',palabra:'calor',pista:'Deja el dedo apoyado en la palabra.',
+  mensaje:'No te escribo todas las veces que pienso en ti. Por eso hice este sitio.'},
+ {id:'tuyo',tipo:'juntar',palabra:'tú yo',a:'tú',b:'yo',...(new Date()<new Date(2027,0,9)?{km:528,ciudades:['Santander','Valencia']}:{km:8,ciudades:['Valencia','Torrent']}),pista:'Arrastra para acercarnos.',
+  mensaje:'Si quitas la distancia, casi se lee «tuyo».'},
+ {id:'quieta',tipo:'quieta',palabra:'quieta',segundos:10,pista:'No toques nada durante diez segundos.',
+  mensaje:'Esto también es estar contigo: que nadie diga nada y que no falte nada.'},
+ {id:'vale',tipo:'plan',palabra:'vale',pista:'Toca y sale un plan para esta semana.',planes:[
+  'Me mandas una foto de tu ventana. Yo te mando la mía.',
+  'La misma cena en dos cocinas. Tú eliges el plato.',
+  'Veinte minutos andando a la vez, cada uno por su ciudad, con los cascos puestos.',
+  'Te recomiendo música para escuchar.',
+  'Te mando una foto, pero a cambio puedo verte tocar el piano.',
+  'Cena romántica en un restaurante cuando vuelva. Tú pones día y yo sitio.']}
+];
+const inicio='calor'; // semana que se abre primero
+const $=i=>document.getElementById(i),cv=$('lienzo'),ctx=cv.getContext('2d'),mask=document.createElement('canvas'),mx=mask.getContext('2d'),
+ hc=document.createElement('canvas'),hx=hc.getContext('2d'),calma=matchMedia('(prefers-reduced-motion:reduce)');
+const FUENTE='"Hanken Grotesk",system-ui,sans-serif',GW=120;
+let W=1,H=1,GH=60,h=new Float32Array(GW*GH),n=new Float32Array(GW*GH),img,s=semanas[0],p=0,hueco=1,base=0,hecho=false,
+ abajo=false,tecla=false,px=.5,py=.5,ux=0,tocado=false,t=0,plan=-1,sucio=true;
+
+const paradas=[[0,20,38,74],[.22,38,88,142],[.42,62,158,152],[.6,226,200,72],[.78,238,128,50],[1,206,52,34]],lut=[];
+for(let i=0;i<256;i++){const v=i/255;let k=1;while(paradas[k][0]<v)k++;const a=paradas[k-1],b=paradas[k],f=(v-a[0])/(b[0]-a[0]);lut.push([1,2,3].map(c=>a[c]+(b[c]-a[c])*f))}
+
+const gr=document.createElement('canvas');gr.width=gr.height=160;
+{const g=gr.getContext('2d'),d=g.createImageData(160,160);for(let i=0;i<d.data.length;i+=4){const c=Math.random()<.5?0:255;d.data[i]=d.data[i+1]=d.data[i+2]=c;d.data[i+3]=Math.random()*38}g.putImageData(d,0,0)}
+const grano=ctx.createPattern(gr,'repeat');
+{const g=document.createElement('canvas');g.width=g.height=160;const c=g.getContext('2d');c.globalAlpha=.3;c.drawImage(gr,0,0);document.body.style.backgroundImage=`url(${g.toDataURL()})`;document.body.style.backgroundSize='110px'}
+
+const ancho=(txt,z)=>{mx.font=`italic 900 ${z}px ${FUENTE}`;return [...txt].reduce((a,c)=>a+mx.measureText(c).width-z*.05,0)+z*.05};
+const pinta=(txt,x,y,z)=>{mx.font=`italic 900 ${z}px ${FUENTE}`;for(const c of txt){mx.fillText(c,x,y);x+=mx.measureText(c).width-z*.05}};
+function molde(){
+ mask.width=W;mask.height=H;mx.fillStyle='#000';
+ const junta=s.tipo==='juntar',txt=junta?s.a+s.b:s.palabra;
+ const z=Math.min(100*W*(junta?.64:.92)/ancho(txt,100),H*.82);
+ mx.font=`italic 900 ${z}px ${FUENTE}`;
+ const m=mx.measureText(txt),y=H/2+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2,w=ancho(txt,z);
+ if(junta){const sep=(W*.95-w)*hueco,x=(W-w-sep)/2;pinta(s.a,x,y,z);pinta(s.b,x+ancho(s.a,z)-z*.05+sep,y,z)}
+ else pinta(txt,(W-w)/2,y,z);
+ sucio=false;
+}
+function medir(){
+ const r=$('marco').getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
+ W=cv.width=Math.max(1,Math.round(r.width*d));H=cv.height=Math.max(1,Math.round(r.height*d));
+ GH=Math.max(8,Math.round(GW*H/W));h=new Float32Array(GW*GH);n=new Float32Array(GW*GH);
+ hc.width=GW;hc.height=GH;img=hx.createImageData(GW,GH);sucio=true;
+ if(!tocado)foco(.68,.46,1.1,13);
+ pintar();
+}
+function foco(x,y,q,r){
+ const cx=x*GW,cy=y*GH;
+ for(let j=Math.max(1,cy-r|0);j<Math.min(GH-1,cy+r);j++)for(let i=Math.max(1,cx-r|0);i<Math.min(GW-1,cx+r);i++){
+  const d=((i-cx)**2+(j-cy)**2)/(r*r);if(d<1)h[j*GW+i]=Math.min(1.15,h[j*GW+i]+q*(1-d)**2)}
+}
+function difundir(){
+ for(let j=1;j<GH-1;j++)for(let i=1;i<GW-1;i++){const k=j*GW+i;n[k]=(h[k]*.6+(h[k-1]+h[k+1]+h[k-GW]+h[k+GW])*.1)*.991}
+ [h,n]=[n,h];
+}
+function pintar(){
+ if(sucio)molde();
+ const d=img.data;
+ for(let j=0;j<GH;j++)for(let i=0;i<GW;i++){
+  const k=j*GW+i,o=base?base*(.55+.45*Math.sin(i*.07+t*.7)*Math.cos(j*.09-t*.5)):0,c=lut[Math.min(255,(h[k]+o)*255|0)];
+  d[k*4]=c[0];d[k*4+1]=c[1];d[k*4+2]=c[2];d[k*4+3]=255}
+ hx.putImageData(img,0,0);
+ ctx.globalCompositeOperation='copy';ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(hc,0,0,W,H);
+ ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0);
+ ctx.globalCompositeOperation='source-atop';ctx.fillStyle=grano;ctx.fillRect(0,0,W,H);
+}
+function decir(txt){hecho=true;$('mensaje').textContent=txt;$('pista').textContent=''}
+function distancia(){
+ if(hecho)return;
+ $('pista').textContent=hueco<1?`${Math.round(s.km*hueco)} km entre ${s.ciudades[0]} y ${s.ciudades[1]}`:s.pista;
+ if(hueco<=0){foco(.5,.5,1.2,26);decir(s.mensaje)}
+}
+function acercar(q){if(s.tipo!=='juntar'||hecho)return;hueco=Math.max(0,Math.min(1,hueco-q));sucio=true;distancia()}
+function sacar(){
+ let k;do k=Math.random()*s.planes.length|0;while(k===plan&&s.planes.length>1);
+ plan=k;$('mensaje').textContent=s.planes[k];$('pista').textContent='¿Otro? Toca otra vez.';
+}
+function abrir(id){
+ s=semanas.find(x=>x.id===id)||semanas.find(x=>x.id===inicio)||semanas[0];
+ p=0;hueco=1;base=0;hecho=false;plan=-1;abajo=tecla=false;sucio=true;h.fill(0);tocado=false;foco(.68,.46,1.1,13);
+ $('titulo').textContent=s.palabra;
+ $('pista').textContent=s.pista;$('mensaje').textContent='';cv.setAttribute('aria-label',s.palabra);
+ $('nav').innerHTML=semanas.map(x=>`<a href="#${x.id}"${x===s?' aria-current="page"':''}>${x.palabra}</a>`).join('');
+ pintar();
+}
+const lugar=e=>{const r=cv.getBoundingClientRect();px=(e.clientX-r.left)/r.width;py=(e.clientY-r.top)/r.height};
+const ruido=()=>{if(s.tipo==='quieta'&&!hecho)p=0};
+cv.addEventListener('pointerdown',e=>{abajo=tocado=true;ux=e.clientX;lugar(e);try{cv.setPointerCapture(e.pointerId)}catch{}if(s.tipo==='plan')sacar()});
+cv.addEventListener('pointermove',e=>{lugar(e);if(e.pointerType==='mouse'&&!abajo&&s.tipo!=='quieta'){tocado=true;foco(px,py,.1,8)}
+ if(abajo){acercar(Math.abs(e.clientX-ux)/(cv.clientWidth*.9));ux=e.clientX}});
+for(const x of['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(x,()=>abajo=false);
+for(const x of['pointerdown','pointermove','keydown'])addEventListener(x,ruido);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('keydown',e=>{
+ if(e.key===' '||e.key==='Enter'){e.preventDefault();tocado=tecla=true;px=py=.5;if(!e.repeat){if(s.tipo==='plan')sacar();acercar(.1)}}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();acercar(.05)}
+});
+cv.addEventListener('keyup',()=>tecla=false);cv.addEventListener('blur',()=>tecla=false);
+let antes=performance.now(),resto=0;
+function paso(ahora){
+ const dt=Math.min(.05,(ahora-antes)/1000);antes=ahora;resto+=dt;
+ const pulsa=abajo||tecla;
+ if(!calma.matches)t+=dt;
+ if(s.tipo==='calor'&&!hecho){p=Math.max(0,Math.min(1,p+(pulsa?dt/2.6:-dt/2)));if(p>=1)decir(s.mensaje)}
+ if(s.tipo==='quieta'&&!hecho&&!document.hidden){p=Math.min(1,p+dt/s.segundos);if(p>=1)decir(s.mensaje)}
+ const meta=s.tipo==='quieta'?p*.85:hecho?.6:s.tipo==='calor'?p*.35:0;base+=(meta-base)*Math.min(1,dt*3);
+ while(resto>1/60){resto-=1/60;
+  if(pulsa)foco(px,py,.13,8+p*16);
+  else if(!tocado&&!calma.matches&&s.tipo!=='quieta')foco(.5+.36*Math.sin(t*.5+.5),.5+.14*Math.sin(t*.8),.05,10);
+  if(!calma.matches||tocado)difundir()}
+ pintar();requestAnimationFrame(paso);
+}
+const tam=new ResizeObserver(medir);
+medir();abrir(location.hash.slice(1));tam.observe($('marco'));
+addEventListener('hashchange',()=>abrir(location.hash.slice(1)));
+document.fonts?.load(`italic 900 100px "Hanken Grotesk"`,'tú').then(()=>sucio=true).catch(()=>{});
+requestAnimationFrame(paso);
+}
+</script>
+<script>
+{
+/* MÚSICA: una canción al azar en cada visita, sin repetir la anterior. */
+const canciones=[
+ '7DfFc7a6Rwfi3YQMRbDMau', // Thinkin Bout You
+ '5RRbTnSvlD5AUYsQ1Cizor', // Self Control
+ '35xSkNIXi504fcEwz9USRB', // Solo
+ '2LMkwUfqC6S6s6qDVlEuzV'  // White Ferrari
+];
+let ultima=null;try{ultima=localStorage.getItem('cancion')}catch{}
+const quedan=canciones.filter(c=>c!==ultima),cancion=quedan[Math.random()*quedan.length|0];
+try{localStorage.setItem('cancion',cancion)}catch{}
+let mando=null,lista=false,toco=false;
+const suena=()=>{if(lista&&toco)mando.play()};
+/* Los navegadores no dejan sonar nada hasta el primer toque: ahí empieza. */
+const primero=()=>{if(toco)return;toco=true;document.getElementById('musica').classList.add('ver');suena()};
+addEventListener('pointerup',primero);addEventListener('keydown',primero);
+window.onSpotifyIframeApiReady=api=>api.createController(document.getElementById('spotify'),
+ {uri:'spotify:track:'+cancion,width:'100%',height:80},c=>{mando=c;c.addListener('ready',()=>{lista=true;suena()})});
+}
+</script>
+<script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
+</body>
+</html>
